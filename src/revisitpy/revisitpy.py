@@ -212,8 +212,8 @@ class _WrappedComponentBlock(_JSONableBaseModel):
             # Extend existing list of components with new set of components for tracking
             self.component_objects__.extend(other.component_objects__)
 
-            # Add root object to components
-            self.root.components.append(other.root)
+            # Extend the component names rather than nesting a ComponentBlock.
+            self.root.components.extend(other.root.components)
             return self
         return NotImplemented
 

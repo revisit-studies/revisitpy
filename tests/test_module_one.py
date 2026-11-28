@@ -4,6 +4,23 @@ import json
 
 
 class TestComponentsAndResponses(unittest.TestCase):
+    def test_sequence_can_be_added_to_itself(self):
+        component = rvt.component(
+            type='markdown',
+            path='./assets/test-path',
+            response=[],
+            component_name__='Base_Test',
+        )
+        sequence = rvt.sequence(order='fixed', components=[component])
+
+        sequence + sequence
+
+        self.assertEqual(sequence.root.components, ['Base_Test', 'Base_Test'])
+        self.assertEqual(
+            json.loads(str(sequence)),
+            {'components': ['Base_Test', 'Base_Test'], 'order': 'fixed'},
+        )
+
     def test_markdown_component(self):
         comp_one = rvt.component(
                     type='markdown',
