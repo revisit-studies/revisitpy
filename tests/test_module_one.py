@@ -2,9 +2,44 @@ import revisitpy.revisitpy as rvt
 import unittest
 import json
 import warnings
+from unittest.mock import patch
 
 
 class TestComponentsAndResponses(unittest.TestCase):
+    def test_response_mutations_scan_linearly(self):
+        responses = [
+            rvt.response(id=f'q{i}', type='shortText', prompt=f'Question {i}')
+            for i in range(12)
+        ]
+        component = rvt.component(type='questionnaire', component_name__='trial').responses(responses)
+
+        with patch.object(rvt, '_unwrap_root_model', wraps=rvt._unwrap_root_model) as unwrap:
+            component.edit_response('q11', prompt='Updated')
+            self.assertLessEqual(unwrap.call_count, len(responses) + 4)
+            unwrap.reset_mock()
+            component.response_context(all={'required': True})
+            self.assertLessEqual(unwrap.call_count, 2 * len(responses))
+
+        self.assertIs(component.get_response('q0'), responses[0])
+        self.assertIsNot(component.get_response('q11'), responses[-1])
+        serialized = json.loads(str(component))['response']
+        self.assertEqual([row['id'] for row in serialized], [f'q{i}' for i in range(12)])
+        self.assertEqual(serialized[-1]['prompt'], 'Updated')
+        self.assertTrue(all(row['required'] for row in serialized))
+
+    def test_response_context_keeps_distinct_responses_with_the_same_id(self):
+        responses = [
+            rvt.response(id='q', type='shortText', prompt='First'),
+            rvt.response(id='q', type='shortText', prompt='Second'),
+        ]
+        component = rvt.component(type='questionnaire', component_name__='trial').responses(responses)
+        component.response_context(all={'required': True})
+
+        self.assertIs(component.get_response('q'), responses[0])
+        serialized = json.loads(str(component))['response']
+        self.assertEqual([row['prompt'] for row in serialized], ['First', 'Second'])
+        self.assertTrue(all(row['required'] for row in serialized))
+
     def test_response_mutations_and_constructor_helpers_keep_valid_json(self):
         from revisitpy import models
 
