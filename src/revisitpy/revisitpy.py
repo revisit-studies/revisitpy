@@ -1,7 +1,8 @@
 from __future__ import annotations
+import builtins
 import json
 from . import models as rvt_models
-from pydantic import BaseModel, RootModel, ValidationError  # type: ignore
+from pydantic import BaseModel, RootModel, ValidationError, PrivateAttr  # type: ignore
 from typing import List, Literal, get_origin, Optional, get_args, Any, Unpack, overload, get_type_hints
 from enum import Enum
 import csv
@@ -64,7 +65,9 @@ class _WrappedResponse(_JSONableBaseModel):
                 if overwrite is True or (overwrite is False and getattr(self.root, key) is None):
                     setattr(self.root, key, value)
         # Re-validates the model. Returns the new model.
-        self.root = _validate_response(self.root.__dict__)
+        validated = _validate_response(self.root.__dict__)
+        self.root.__dict__.update(validated.__dict__)
+        self.root.__pydantic_fields_set__ = validated.__pydantic_fields_set__.copy()
         return self
 
     def clone(self):
@@ -83,6 +86,7 @@ class _WrappedComponent(_JSONableBaseModel):
     context__: Optional[dict] = None
     metadata__: Optional[dict] = None
     root: rvt_models.IndividualComponent
+    _response_wrappers: dict[int, _WrappedResponse] = PrivateAttr(default_factory=dict)
 
     def model_post_init(self, __context: Any) -> None:
         # Sets the root to be the instantiation of the individual response type instead
@@ -93,7 +97,8 @@ class _WrappedComponent(_JSONableBaseModel):
         for item in responses:
             if not isinstance(item, _WrappedResponse):
                 raise RevisitError(message=f"Expecting type Response but got {type(item)}")
-        self.root.response = responses
+        self.root.response = [rvt_models.Response.model_validate(item.root) for item in responses]
+        self._response_wrappers = {id(item.root): item for item in responses}
         return self
 
     def correct_answers(self, answers: List[_WrappedAnswer]) -> _WrappedComponent:
@@ -112,26 +117,29 @@ class _WrappedComponent(_JSONableBaseModel):
         else:
             return getattr(self.root, param)
 
+    def _response_wrapper(self, response: rvt_models.Response) -> _WrappedResponse:
+        key = id(_unwrap_root_model(response))
+        wrapped = self._response_wrappers.get(key)
+        if wrapped is None:
+            wrapped = _WrappedResponse(root=response)
+            self._response_wrappers[key] = wrapped
+        return wrapped
+
     def get_response(self, id: str) -> _WrappedResponse | None:
         for response in self.root.response:
-            if response.root.id == id:
-                return response
+            if _unwrap_root_model(response).id == id:
+                return self._response_wrapper(response)
         return None
 
     def edit_response(self, id: str, **kwargs) -> _WrappedComponent:
-        for r in self.root.response:
-            if r.root.id == id:
-                # Get dict
-                response_dict = r.root.__dict__
-                # Create new response
-                new_response = __response__(**response_dict)
-                # Set with new values
+        for index, response in enumerate(self.root.response):
+            leaf = _unwrap_root_model(response)
+            if leaf.id == id:
+                new_response = __response__(**leaf.__dict__)
                 new_response.set(**kwargs)
-                # Filter out old response
-                self.root.response = [_r for _r in self.root.response if _r.root.id != id]
-                # Add new response
-                self.root.response.append(new_response)
-                # Return component
+                self.root.response[index] = rvt_models.Response.model_validate(new_response.root)
+                self._response_wrappers.pop(builtins.id(leaf), None)
+                self._response_wrappers[builtins.id(new_response.root)] = new_response
                 return self
 
         raise ValueError('No response with given ID found.')
@@ -139,10 +147,11 @@ class _WrappedComponent(_JSONableBaseModel):
     def response_context(self, **kwargs):
         self.context__ = kwargs
 
-        for type, data in self.context__.items():
+        for response_type, data in self.context__.items():
             for response in self.root.response:
-                if response.root.type == type or type == 'all':
-                    response.set(
+                wrapped = self._response_wrapper(response)
+                if wrapped.root.type == response_type or response_type == 'all':
+                    wrapped.set(
                         overwrite=False,
                         **data
                     )
