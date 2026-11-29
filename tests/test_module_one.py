@@ -1,9 +1,39 @@
 import revisitpy.revisitpy as rvt
 import unittest
 import json
+import warnings
 
 
 class TestComponentsAndResponses(unittest.TestCase):
+    def test_response_mutations_and_constructor_helpers_keep_valid_json(self):
+        from revisitpy import models
+
+        for response_type in ('shortText', 'matrix-radio', 'matrix-checkbox'):
+            with self.subTest(response_type=response_type):
+                kwargs = {'id': 'q', 'type': response_type, 'prompt': 'Question'}
+                if response_type.startswith('matrix-'):
+                    kwargs.update(answerOptions='likely5', questionOptions=['One'])
+                response = rvt.response(**kwargs)
+                for constructor in (True, False):
+                    component = rvt.component(type='questionnaire', component_name__='trial',
+                                              response=[response] if constructor else [])
+                    if not constructor:
+                        component.responses([response])
+                    self.assertEqual(component.get_response('q').get('id'), 'q')
+                    component.get_response('q').set(prompt='Through getter')
+                    self.assertEqual(json.loads(str(component))['response'][0]['prompt'], 'Through getter')
+                    component.edit_response('q', prompt='Updated')
+                    component.edit_response('q', prompt='Updated again')
+                    component.response_context(all={'required': True})
+                    component.response_context(**{response_type: {'required': True}})
+                    with warnings.catch_warnings():
+                        warnings.filterwarnings('error', message='Pydantic serializer warnings:.*')
+                        serialized = json.loads(str(component))
+                    self.assertEqual(serialized['response'][0]['prompt'], 'Updated again')
+                    self.assertTrue(serialized['response'][0]['required'])
+                    self.assertNotIn('root', serialized['response'][0])
+                    models.IndividualComponent.model_validate_json(str(component))
+
     def test_markdown_component(self):
         comp_one = rvt.component(
                     type='markdown',
@@ -139,6 +169,18 @@ class TestConfigGeneration(unittest.TestCase):
         self.assertEqual(generated_json["importedLibraries"], reference_config["importedLibraries"])
         self.assertEqual(generated_json["components"], reference_config["components"])
         self.assertEqual(generated_json["sequence"], reference_config["sequence"])
+
+        response = rvt.response(type='shortText', id='q', prompt='Question')
+        component = rvt.component(type='questionnaire', component_name__='trial', response=[]).responses([response])
+        component.edit_response('q', prompt='Changed')
+        study = rvt.studyConfig(
+            schema=reference_config['$schema'], studyMetadata=study_metadata, uiConfig=ui_config,
+            importedLibraries=reference_config['importedLibraries'], components=[component],
+            sequence=rvt.sequence(order='fixed', components=[component]),
+        )
+        study_json = str(study)
+        self.assertEqual(json.loads(study_json)['components']['trial']['response'][0]['prompt'], 'Changed')
+        rvt.rvt_models.StudyConfig.model_validate_json(study_json)
 
 if __name__ == "__main__":
     unittest.main()
