@@ -85,9 +85,7 @@ class _WrappedComponent(_JSONableBaseModel):
     root: rvt_models.IndividualComponent
 
     def model_post_init(self, __context: Any) -> None:
-        # Sets the root to be the instantiation of the individual response type instead
-        # of the union response type
-        self.root = self.root.root
+        self.root = _unwrap_root_model(self.root)
 
     def responses(self, responses: List[_WrappedResponse]) -> _WrappedComponent:
         for item in responses:
