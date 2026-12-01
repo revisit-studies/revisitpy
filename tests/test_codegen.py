@@ -4,9 +4,18 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from typing import get_type_hints
+
+from revisitpy import models
+from revisitpy.revisitpy import _WrappedComponentBlock, _recursive_json_permutation
 
 
 class TestCodeGeneration(unittest.TestCase):
+    def test_permutation_annotations_resolve_against_generated_models(self):
+        for function in (_WrappedComponentBlock.permute, _recursive_json_permutation):
+            with self.subTest(function=function.__name__):
+                self.assertIs(get_type_hints(function)["order"], models.ComponentOrder)
+
     def test_schema_alias_and_numeric_enum_values(self):
         schema = {
             "title": "CodegenRegression",

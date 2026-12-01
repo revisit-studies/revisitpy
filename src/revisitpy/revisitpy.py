@@ -277,7 +277,7 @@ class _WrappedComponentBlock(_JSONableBaseModel):
     def permute(
         self,
         factors: List[str],
-        order: rvt_models.Order,
+        order: rvt_models.ComponentOrder,
         numSamples: Optional[int] = None,
     ) -> _WrappedComponentBlock:
 
@@ -871,7 +871,7 @@ def _copy_file(src: str, dest: str):
 def _recursive_json_permutation(
     input_json: dict,
     factors: List[str],
-    order: rvt_models.Order,
+    order: rvt_models.ComponentOrder,
     input_components: dict,
     numSamples: Optional[int] = None,
     make_comp_block=True
