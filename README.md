@@ -1082,7 +1082,7 @@ uv run --no-sync python -m unittest discover -s tests
 ## Publishing
 
 Package major/minor versions follow the study release; package patch versions advance
-independently. A new study series starts at `X.Y.0`, and another publication within
+independently. By default, a new study series starts at `X.Y.0`, and another publication within
 the same series increments the package patch. Each release records the full study
 tag in `.study-release-tag` alongside the version and generated files. Subsequent runs
 reject older study tags, including an older patch in the same series.
