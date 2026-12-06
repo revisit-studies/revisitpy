@@ -163,8 +163,49 @@ jobs:
           artifact-ids: ${{ needs.create_version.outputs.artifact-id }}
           path: dist
 
+      - name: Check files already uploaded to PyPI
+        id: retry
+        if: ${{ github.run_attempt != needs.create_version.outputs.build-attempt }}
+        env:
+          PACKAGE_NAME: revisitpy
+        run: |
+          python3 - <<'PYTHON'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          from urllib.error import HTTPError
+          from urllib.request import urlopen
+
+          dist = Path("dist")
+          files = sorted(dist.iterdir())
+          wheel, = dist.glob("*.whl")
+          version = wheel.name.split("-")[1]
+          try:
+              with urlopen(f"https://pypi.org/pypi/{os.environ['PACKAGE_NAME']}/{version}/json",
+                           timeout=30) as response:
+                  published = {item["filename"]: item["digests"]["sha256"]
+                               for item in json.load(response)["urls"]}
+          except HTTPError as error:
+              if error.code != 404:
+                  raise
+              published = {}
+
+          for path in files:
+              if path.name in published:
+                  with path.open("rb") as distribution:
+                      digest = hashlib.file_digest(distribution, "sha256").hexdigest()
+                  if digest != published[path.name]:
+                      raise SystemExit(f"PyPI already has different bytes for {path.name}")
+                  path.unlink()
+
+          if not any(dist.iterdir()):
+              with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                  print("complete=true", file=output)
+          PYTHON
+
       - name: Publish distribution to PyPI
+        if: ${{ steps.retry.outputs.complete != 'true' }}
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_API_TOKEN }}
-          skip-existing: ${{ github.run_attempt != needs.create_version.outputs.build-attempt }}

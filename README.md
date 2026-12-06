@@ -1103,7 +1103,8 @@ release commit fails because `main` changed during the build.
 A repeat study notification for the recorded tag skips building a new package.
 If PyPI upload fails, use **Re-run failed jobs** on the original run while its
 artifacts are available. The publish job reuses the saved wheel and source
-distribution and skips files already uploaded on a previous attempt.
+distribution. It skips files whose SHA-256 matches the copy already on PyPI and
+fails if an existing file differs.
 
 For a local release, update the version number in `pyproject.toml`, then keep the project version in `uv.lock` in sync before committing.
 
