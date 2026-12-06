@@ -4,6 +4,25 @@ import json
 
 
 class TestComponentsAndResponses(unittest.TestCase):
+    def test_vega_components_unwrap_and_support_component_helpers(self):
+        for kwargs in ({"path": "plot.json"}, {"config": {"mark": "point"}}):
+            with self.subTest(kwargs=kwargs):
+                component = rvt.component(component_name__="plot", type="vega", **kwargs)
+                self.assertEqual(component.get("type"), "vega")
+                response = rvt.response(type="shortText", id="q", prompt="Question")
+                self.assertIs(component.responses([response]), component)
+                self.assertIs(component.get_response("q"), response)
+                self.assertIs(component.responses([]), component)
+                original = json.loads(str(component))
+                self.assertEqual(original["type"], "vega")
+                clone = component.clone("copy")
+                self.assertEqual(clone.get("name"), "copy")
+                self.assertEqual(json.loads(str(clone)), original)
+                derived = rvt.component(component_name__="derived", base__=component, description="Override")
+                self.assertEqual(derived.get("description"), "Override")
+                for key, value in kwargs.items():
+                    self.assertEqual(json.loads(str(derived))[key], value)
+
     def test_markdown_component(self):
         comp_one = rvt.component(
                     type='markdown',
@@ -139,6 +158,17 @@ class TestConfigGeneration(unittest.TestCase):
         self.assertEqual(generated_json["importedLibraries"], reference_config["importedLibraries"])
         self.assertEqual(generated_json["components"], reference_config["components"])
         self.assertEqual(generated_json["sequence"], reference_config["sequence"])
+
+        for name, kwargs in (("vega_path", {"path": "plot.json"}),
+                             ("vega_inline", {"config": {"mark": "point"}})):
+            with self.subTest(name=name):
+                vega = rvt.component(component_name__=name, type="vega", **kwargs)
+                study = rvt.studyConfig(
+                    schema=reference_config["$schema"], studyMetadata=study_metadata,
+                    uiConfig=ui_config, importedLibraries=reference_config["importedLibraries"],
+                    components=[vega], sequence=rvt.sequence(order="fixed", components=[vega]),
+                )
+                self.assertEqual(json.loads(str(study))["components"][name], json.loads(str(vega)))
 
 if __name__ == "__main__":
     unittest.main()
