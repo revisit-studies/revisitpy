@@ -16,7 +16,7 @@ on:
 
 concurrency:
   group: revisitpy-publish
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   create_version:
@@ -112,7 +112,7 @@ jobs:
         run: |
           git config --global user.email "jackwilburn@tutanota.com"
           git config --global user.name "Jack Wilburn"
-          git add pyproject.toml uv.lock src/revisitpy/StudyConfigSchema.json src/revisitpy/models.py
+          git add pyproject.toml uv.lock .study-release-tag src/revisitpy/StudyConfigSchema.json src/revisitpy/models.py
           if ! git diff --cached --quiet; then
             git commit -m "Create a new version based on the latest tag"
           else

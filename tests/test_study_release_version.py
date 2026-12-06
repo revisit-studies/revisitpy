@@ -36,7 +36,7 @@ class TestStudyReleaseVersion(unittest.TestCase):
             project = Path(directory) / "pyproject.toml"
             source = '[project]\nname = "example"\nversion = "1.19.0"\n'
             project.write_text(source)
-            command = [sys.executable, str(script)] + ['--bump', 'patch']
+            command = [sys.executable, str(script), "--bump", "patch"]
             result = subprocess.run(command + ["--study-tag", "v3.0.0"],
                                     cwd=directory, capture_output=True, text=True, check=True)
             self.assertEqual(result.stdout, "3.0.0\n")
@@ -46,6 +46,37 @@ class TestStudyReleaseVersion(unittest.TestCase):
                                     cwd=directory, capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(project.read_text(), expected)
+
+    def test_cli_records_study_tag_and_rejects_replaying_older_patch(self):
+        script = Path(__file__).resolve().parents[1] / "scripts/set_release_version.py"
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory) / "pyproject.toml"
+            tag_file = project.with_name(".study-release-tag")
+            project.write_text('[project]\nname = "example"\nversion = "3.0.8"\n')
+            command = [sys.executable, str(script), "--bump", "patch"]
+
+            def release(tag, *args):
+                return subprocess.run(command + ["--study-tag", tag, *args],
+                                      cwd=directory, capture_output=True, text=True)
+
+            result = release("v3.0.10")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, "3.0.9\n")
+            self.assertEqual(tag_file.read_text(), "v3.0.10\n")
+            versioned_project = project.read_bytes()
+            result = release("v3.0.9")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("older v3.0.9", result.stderr)
+            result = release("v3.0.11", "--version", "3.0.9")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(project.read_bytes(), versioned_project)
+            self.assertEqual(tag_file.read_text(), "v3.0.10\n")
+            result = release("v3.0.10", "--version", "3.0.9")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, "3.0.9\n")
+            result = release("v3.0.10")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, "3.0.10\n")
 
 
 if __name__ == "__main__":

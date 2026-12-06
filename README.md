@@ -1083,13 +1083,15 @@ uv run --no-sync python -m unittest discover -s tests
 
 Package major/minor versions follow the study release; package patch versions advance
 independently. A new study series starts at `X.Y.0`, and another publication within
-the same series increments the package patch. Older study series are rejected.
+the same series increments the package patch. The first release run records its full study tag in
+`.study-release-tag` alongside the version and generated files. Subsequent runs
+reject older study tags, including an older patch in the same series.
 
 Study release notifications must include `client_payload.release_tag` (for example,
 `v3.1.0`). The schema is read from that exact tag. For a manual publication, start
 `.github/workflows/new_version.yml` on `main` with the required `study_tag`.
 Optionally set `release_version` to an exact package version in that same series;
-an equal version supports retrying a failed publication (PyPI rejects duplicates).
+the existing package version and recorded study tag support retrying a failed publication (PyPI rejects duplicates).
 
 Merged pull requests to `main` and manual bugfix runs use the latest published
 study release tag, never the moving study default branch. Re-running an old failed
