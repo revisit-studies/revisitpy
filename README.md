@@ -1083,23 +1083,27 @@ uv run --no-sync python -m unittest discover -s tests
 
 Package major/minor versions follow the study release; package patch versions advance
 independently. A new study series starts at `X.Y.0`, and another publication within
-the same series increments the package patch. The first release run records its full study tag in
-`.study-release-tag` alongside the version and generated files. Subsequent runs
+the same series increments the package patch. Each release records the full study
+tag in `.study-release-tag` alongside the version and generated files. Subsequent runs
 reject older study tags, including an older patch in the same series.
 
 Study release notifications must include `client_payload.release_tag` (for example,
 `v3.1.0`). The schema is read from that exact tag. For a manual publication, start
 `.github/workflows/new_version.yml` on `main` with the required `study_tag`.
-Optionally set `release_version` to an exact package version in that same series;
-the existing package version and recorded study tag support retrying a failed publication (PyPI rejects duplicates).
+Optionally set `release_version` to a new exact package version in that same series.
 
-Merged pull requests to `main` and manual bugfix runs use the latest published
-study release tag, never the moving study default branch. Re-running an old failed
-job uses its original workflow revision; start a new run to pick up workflow fixes.
+Merged pull requests to `main` and manual bugfix runs use the newer of the latest
+published study release and the recorded study tag. Start a new run to pick up
+workflow fixes, since a rerun uses the original workflow revision.
 
 Both publishing workflows share a concurrency group, build and verify the wheel
 and sdist before committing release files, and refuse to publish if pushing the
 release commit fails because `main` changed during the build.
+
+A repeat study notification for the recorded tag skips building a new package.
+If PyPI upload fails, use **Re-run failed jobs** on the original run while its
+artifacts are available. The publish job reuses the saved wheel and source
+distribution and skips files already uploaded on a previous attempt.
 
 For a local release, update the version number in `pyproject.toml`, then keep the project version in `uv.lock` in sync before committing.
 

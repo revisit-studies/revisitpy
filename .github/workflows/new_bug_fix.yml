@@ -14,6 +14,9 @@ jobs:
   create_version:
     if: ${{ github.ref == 'refs/heads/main' && (github.event_name != 'pull_request' || github.event.pull_request.merged == true) }}
     runs-on: ubuntu-latest
+    outputs:
+      artifact-id: ${{ steps.save_dist.outputs.artifact-id }}
+      build-attempt: ${{ steps.save_dist.outputs.artifact-id && github.run_attempt }}
     permissions:
       contents: write
     steps:
@@ -28,6 +31,10 @@ jobs:
         run: |
           STUDY_TAG=$(gh api repos/revisit-studies/study/releases/latest --jq .tag_name)
           [[ "$STUDY_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          # The tag push and GitHub Release can complete in different orders.
+          if [[ -f .study-release-tag ]]; then
+            STUDY_TAG=$(printf '%s\n' "$STUDY_TAG" "$(cat .study-release-tag)" | sort -V | tail -n 1)
+          fi
           echo "STUDY_TAG=$STUDY_TAG" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v4
@@ -99,6 +106,14 @@ jobs:
           print(f"Verified wheel and sdist for revisitpy {version}")
           PYTHON
 
+      - name: Save distributions for publication
+        id: save_dist
+        uses: actions/upload-artifact@v7
+        with:
+          name: distributions-${{ github.run_attempt }}
+          path: dist/
+          if-no-files-found: error
+
       - name: Commit and push changes
         run: |
           git config --global user.email "jackwilburn@tutanota.com"
@@ -112,7 +127,19 @@ jobs:
           # Fail before publishing if main moved while these artifacts were built.
           git push origin HEAD:main
 
+  publish:
+    needs: create_version
+    if: ${{ needs.create_version.outputs.artifact-id != '' }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.create_version.outputs.artifact-id }}
+          path: dist
+
       - name: Publish distribution to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_API_TOKEN }}
+          skip-existing: ${{ github.run_attempt != needs.create_version.outputs.build-attempt }}

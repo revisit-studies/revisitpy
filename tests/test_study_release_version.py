@@ -16,9 +16,8 @@ class TestStudyReleaseVersion(unittest.TestCase):
         self.assertEqual(select_study_version("3.0.4", "v3.0.1"), "3.0.5")
         self.assertEqual(select_study_version("3.0.0", "v3.0.1"), "3.0.1")
 
-    def test_explicit_patch_and_retry(self):
+    def test_explicit_patch(self):
         self.assertEqual(select_study_version("3.0.4", "v3.0.1", "3.0.8"), "3.0.8")
-        self.assertEqual(select_study_version("3.0.4", "v3.0.1", "3.0.4"), "3.0.4")
 
     def test_reject_invalid_or_older_series(self):
         for tag in ("", "main", "3.0.0", "v03.0.0", "v3.0.0rc1", "v3.0.0\n", "v2.9.0"):
@@ -26,7 +25,7 @@ class TestStudyReleaseVersion(unittest.TestCase):
                 select_study_version("3.0.4", tag)
 
     def test_reject_mismatched_or_older_exact_version(self):
-        for version in ("3.1.0", "4.0.0", "2.9.0", "3.0.3", "v3.0.5"):
+        for version in ("3.1.0", "4.0.0", "2.9.0", "3.0.3", "3.0.4", "v3.0.5"):
             with self.subTest(version=version), self.assertRaises(ValueError):
                 select_study_version("3.0.4", "v3.0.0", version)
 
@@ -72,8 +71,8 @@ class TestStudyReleaseVersion(unittest.TestCase):
             self.assertEqual(project.read_bytes(), versioned_project)
             self.assertEqual(tag_file.read_text(), "v3.0.10\n")
             result = release("v3.0.10", "--version", "3.0.9")
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout, "3.0.9\n")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Re-run the failed publish job", result.stderr)
             result = release("v3.0.10")
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout, "3.0.10\n")
