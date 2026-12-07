@@ -8,12 +8,15 @@ on:
 
 concurrency:
   group: revisitpy-publish
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   create_version:
     if: ${{ github.ref == 'refs/heads/main' && (github.event_name != 'pull_request' || github.event.pull_request.merged == true) }}
     runs-on: ubuntu-latest
+    outputs:
+      artifact-id: ${{ steps.save_dist.outputs.artifact-id }}
+      build-attempt: ${{ steps.save_dist.outputs.artifact-id && github.run_attempt }}
     permissions:
       contents: write
     steps:
@@ -22,9 +25,22 @@ jobs:
           ref: main
           token: ${{ secrets.PAT }}
 
+      - name: Resolve latest released study tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          STUDY_TAG=$(gh api repos/revisit-studies/study/releases/latest --jq .tag_name)
+          [[ "$STUDY_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          # The tag push and GitHub Release can complete in different orders.
+          if [[ -f .study-release-tag ]]; then
+            STUDY_TAG=$(printf '%s\n' "$STUDY_TAG" "$(cat .study-release-tag)" | sort -V | tail -n 1)
+          fi
+          echo "STUDY_TAG=$STUDY_TAG" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
         with:
           repository: revisit-studies/study
+          ref: refs/tags/${{ env.STUDY_TAG }}
           path: study
 
       - name: Copy new study docs to docs and cleanup
@@ -59,7 +75,7 @@ jobs:
         run: uv run --no-sync python -m unittest discover -s tests
 
       - name: Update pyproject.toml version
-        run: uv run --no-sync python scripts/set_release_version.py --bump patch
+        run: uv run --no-sync python scripts/set_release_version.py --bump patch --study-tag "$STUDY_TAG"
 
       - name: Update lockfile version
         run: uv lock
@@ -90,11 +106,19 @@ jobs:
           print(f"Verified wheel and sdist for revisitpy {version}")
           PYTHON
 
+      - name: Save distributions for publication
+        id: save_dist
+        uses: actions/upload-artifact@v7
+        with:
+          name: distributions-${{ github.run_attempt }}
+          path: dist/
+          if-no-files-found: error
+
       - name: Commit and push changes
         run: |
           git config --global user.email "jackwilburn@tutanota.com"
           git config --global user.name "Jack Wilburn"
-          git add pyproject.toml uv.lock src/revisitpy/StudyConfigSchema.json src/revisitpy/models.py
+          git add pyproject.toml uv.lock .study-release-tag src/revisitpy/StudyConfigSchema.json src/revisitpy/models.py
           if ! git diff --cached --quiet; then
             git commit -m "Create a new version based on the latest tag"
           else
@@ -103,7 +127,60 @@ jobs:
           # Fail before publishing if main moved while these artifacts were built.
           git push origin HEAD:main
 
+  publish:
+    needs: create_version
+    if: ${{ needs.create_version.outputs.artifact-id != '' }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.create_version.outputs.artifact-id }}
+          path: dist
+
+      - name: Check files already uploaded to PyPI
+        id: retry
+        if: ${{ github.run_attempt != needs.create_version.outputs.build-attempt }}
+        env:
+          PACKAGE_NAME: revisitpy
+        run: |
+          python3 - <<'PYTHON'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          from urllib.error import HTTPError
+          from urllib.request import urlopen
+
+          dist = Path("dist")
+          files = sorted(dist.iterdir())
+          wheel, = dist.glob("*.whl")
+          version = wheel.name.split("-")[1]
+          try:
+              with urlopen(f"https://pypi.org/pypi/{os.environ['PACKAGE_NAME']}/{version}/json",
+                           timeout=30) as response:
+                  published = {item["filename"]: item["digests"]["sha256"]
+                               for item in json.load(response)["urls"]}
+          except HTTPError as error:
+              if error.code != 404:
+                  raise
+              published = {}
+
+          for path in files:
+              if path.name in published:
+                  with path.open("rb") as distribution:
+                      digest = hashlib.file_digest(distribution, "sha256").hexdigest()
+                  if digest != published[path.name]:
+                      raise SystemExit(f"PyPI already has different bytes for {path.name}")
+                  path.unlink()
+
+          if not any(dist.iterdir()):
+              with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                  print("complete=true", file=output)
+          PYTHON
+
       - name: Publish distribution to PyPI
+        if: ${{ steps.retry.outputs.complete != 'true' }}
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_API_TOKEN }}
