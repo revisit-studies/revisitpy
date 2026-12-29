@@ -11,6 +11,7 @@ import os
 import shutil
 from . import widget as _widget
 import inspect
+import warnings
 
 
 __all__ = [
@@ -353,7 +354,7 @@ def component(**kwargs) -> _WrappedComponent:
             if key not in kwargs:
                 kwargs[key] = value
     # Get kwargs to pass to individual component
-    filter_kwargs = _get_filtered_kwargs(rvt_models.IndividualComponent, kwargs)
+    filter_kwargs = _get_filtered_kwargs(_WrappedComponent, kwargs)
     # Grab response list
     response = filter_kwargs.get('response')
     # Sets default response list
@@ -452,7 +453,7 @@ def response(**kwargs: Any) -> _WrappedResponse: ...
 
 
 def response(**kwargs) -> _WrappedResponse:
-    filter_kwargs = _get_filtered_kwargs(rvt_models.Response, kwargs)
+    filter_kwargs = _get_filtered_kwargs(_WrappedResponse, kwargs)
     _validate_response(filter_kwargs)
     base_model = rvt_models.Response(**filter_kwargs)
     # We've validated the response for a particular type. Now, how do we validate the wrapped component correctly?
@@ -467,25 +468,25 @@ __response__ = response
 
 
 def answer(**kwargs: Unpack[rvt_models.AnswerType]):
-    filter_kwargs = _get_filtered_kwargs(rvt_models.Answer, kwargs)
+    filter_kwargs = _get_filtered_kwargs(_WrappedAnswer, kwargs)
     base_model = rvt_models.Answer(**filter_kwargs)
     return _WrappedAnswer(**kwargs, root=base_model)
 
 
 def studyMetadata(**kwargs: Unpack[rvt_models.StudyMetadataType]):
-    filter_kwargs = _get_filtered_kwargs(rvt_models.StudyMetadata, kwargs)
+    filter_kwargs = _get_filtered_kwargs(_WrappedStudyMetadata, kwargs)
     base_model = rvt_models.StudyMetadata(**filter_kwargs)
     return _WrappedStudyMetadata(**kwargs, root=base_model)
 
 
 def uiConfig(**kwargs: Unpack[rvt_models.UIConfigType]):
-    filter_kwargs = _get_filtered_kwargs(rvt_models.UIConfig, kwargs)
+    filter_kwargs = _get_filtered_kwargs(_WrappedUIConfig, kwargs)
     base_model = rvt_models.UIConfig(**filter_kwargs)
     return _WrappedUIConfig(**kwargs, root=base_model)
 
 
 def sequence(**kwargs: Unpack[rvt_models.ComponentBlockType]):
-    filter_kwargs = _get_filtered_kwargs(rvt_models.ComponentBlock, kwargs)
+    filter_kwargs = _get_filtered_kwargs(_WrappedComponentBlock, kwargs)
     valid_component_names = []
     valid_components = []
     components = filter_kwargs.get('components')
@@ -525,7 +526,7 @@ def studyConfig(**kwargs: Any) -> _WrappedStudyConfig: ...
 
 
 def studyConfig(**kwargs: Unpack[_StudyConfigType]) -> _WrappedStudyConfig:
-    filter_kwargs = _get_filtered_kwargs(rvt_models.StudyConfig, kwargs)
+    filter_kwargs = _get_filtered_kwargs(_WrappedStudyConfig, kwargs)
 
     root_list = ['studyMetadata', 'uiConfig', 'sequence']
     un_rooted_kwargs = {x: (y.root if x in root_list and hasattr(y, 'root') else y) for x, y in filter_kwargs.items()}
@@ -815,7 +816,8 @@ def pretty_error(errors):
     return new_error_messages
 
 
-def _get_filtered_kwargs(class_type: Any, kwargs):
+def _get_filtered_kwargs(wrapper_type: type[_JSONableBaseModel], kwargs):
+    class_type = wrapper_type.model_fields['root'].annotation
     try:
         possible_items = get_args(class_type.model_fields.get('root').annotation)
     except AttributeError:
@@ -829,6 +831,13 @@ def _get_filtered_kwargs(class_type: Any, kwargs):
                 valid_fields.update(cls.model_fields.keys())
 
         valid_fields.update(model.model_fields.keys())
+
+    unused = kwargs.keys() - valid_fields - wrapper_type.model_fields.keys()
+    if unused:
+        warnings.warn(
+            f"Ignoring unknown arguments for {class_type.__name__}: {', '.join(sorted(unused))}",
+            stacklevel=3,
+        )
 
     return {key: value for key, value in kwargs.items() if key in valid_fields}
 

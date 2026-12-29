@@ -1,6 +1,36 @@
 import revisitpy.revisitpy as rvt
 import unittest
 import json
+import warnings
+
+
+class TestFactoryArguments(unittest.TestCase):
+    def test_unknown_arguments_warn_once_and_are_ignored(self):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            answer = rvt.answer(id="q", caseSenstive=True, acceptibleAnswers=["yes"])
+
+        self.assertEqual(json.loads(str(answer)), {"id": "q"})
+        self.assertEqual(len(caught), 1)
+        self.assertIs(caught[0].category, UserWarning)
+        self.assertEqual(caught[0].filename, __file__)
+        self.assertIn("acceptibleAnswers", str(caught[0].message))
+        self.assertIn("caseSenstive", str(caught[0].message))
+
+    def test_component_wrapper_fields_and_inherited_fields_are_valid(self):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            base = rvt.component(component_name__="intro", type="markdown", path="intro.md")
+            derived = rvt.component(
+                component_name__="copy", base__=base, context__={}, metadata__={}
+            )
+        self.assertEqual(derived.get("path"), "intro.md")
+
+    def test_union_factories_warn_about_unknown_arguments(self):
+        with self.assertWarnsRegex(UserWarning, "promtp"):
+            rvt.response(type="shortText", id="q", prompt="Question", promtp="typo")
+        with self.assertWarnsRegex(UserWarning, "paht"):
+            rvt.component(component_name__="chart", type="vega", path="chart.json", paht="typo")
 
 
 class TestComponentsAndResponses(unittest.TestCase):

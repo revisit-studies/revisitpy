@@ -20,6 +20,10 @@ Each factory function takes in the same parameters as the reVISit configuration 
 
 The individual classes (`Component`, `Response`, `Sequence`, `StudyMetadata`, `UIConfig`, and `StudyConfig`) should not be created directly. Instead, you should use the corresponding factory functions to insantiate them (`component()`, `response()`, `sequence()`, `studyMetadata()`, `uiConfig()`, and `studyConfig()`).
 
+Factory functions issue a `UserWarning` and ignore keyword arguments that neither
+the configuration schema nor the Python wrapper recognizes. For example, passing
+`promtp` to `response()` produces a warning identifying the misspelled argument.
+
 # Functions
 
 ### `component(component_name__, base__, **kwargs) -> Component`
